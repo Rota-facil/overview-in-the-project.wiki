@@ -110,5 +110,127 @@ Essa decisão foi guiada pela natureza do próprio domínio de negócio: o trans
 
 <img width="2503" height="2422" alt="Rota-Fácil_places_componente drawio" src="https://github.com/user-attachments/assets/8465ce40-7424-4d65-9e82-37fcfbc6450c" />
 
+## Manutenção VACUUM 
+
+Esta rotina executa periodicamente VACUUM (ANALYZE) nos bancos PostgreSQL do Rota Facil. Ela complementa o autovacuum nativo do PostgreSQL; não o substitui e não deve ser usada como motivo para desativá-lo. O processo não utiliza VACUUM FULL. O FULL reescreve tabelas e exige bloqueios mais agressivos, por isso não faz parte da manutenção automática.
+
+## Bancos atendidos. 
+
+O script percorre os containers definidos no compose geral:
+
+* auth-database
+* places-database
+* transport-database
+* audit-database
+* files-database
+* notification-database
+
+Para cada container, o script usa POSTGRES_USER e POSTGRES_DB já presentes no ambiente do próprio container. Senhas e conteúdo do .env não são copiados para o script ou para as unidades do systemd.
+
+## Arquivos
+
+* scripts/maintenance/rota-facil-vacuum.sh: executa e monitora a manutenção de cada banco.
+* deploy/systemd/rota-facil-vacuum.service: serviço oneshot responsável pela execução.
+* deploy/systemd/rota-facil-vacuum.timer: agenda a execução mensal.
+
+## Funcionamento
+
+O timer inicia o serviço no primeiro domingo de cada mês, às 03:30 no fuso America/Fortaleza, com atraso aleatório de até 30 minutos. O fuso é explícito porque o host de produção pode operar em UTC. A opção Persistent=true faz o systemd recuperar uma execução perdida depois que a máquina voltar a funcionar.
+
+O serviço reduz a prioridade de CPU e I/O e permite no máximo seis horas por execução. Os logs são enviados ao journal do systemd.
+
+O script:
+
+1. Confirma que docker e flock estão instalados.
+
+2. Obtém um lock em /var/lock/rota-facil-vacuum.lock, impedindo execuções simultâneas.
+
+3. Confirma que cada container existe e está em execução.
+
+4. Executa vacuumdb --analyze --jobs=2 --verbose no banco configurado no container.
+
+5. Continua nos demais bancos caso um deles falhe.
+
+6. Retorna erro ao systemd se pelo menos um banco não for processado.
+
+O paralelismo pode ser alterado por meio de ROTA_FACIL_VACUUM_JOBS. O valor padrão é 2 para evitar carga excessiva em produção.
+
+## Instalação no host de produção
+
+Execute a partir da raiz do projeto, com um usuário que possua sudo:
+
+bash
+
+sudo install -o root -g root -m 0750 \
+  scripts/maintenance/rota-facil-vacuum.sh \
+  /usr/local/sbin/rota-facil-vacuum.sh
+
+sudo install -o root -g root -m 0644 \
+  deploy/systemd/rota-facil-vacuum.service \
+  /etc/systemd/system/rota-facil-vacuum.service
+
+sudo install -o root -g root -m 0644 \
+  deploy/systemd/rota-facil-vacuum.timer \
+  /etc/systemd/system/rota-facil-vacuum.timer
+
+sudo systemctl daemon-reload
+sudo systemctl enable --now rota-facil-vacuum.timer
 
 
+O serviço roda como root por padrão para acessar o socket do Docker e criar o arquivo de lock. Não adicione senhas aos arquivos do systemd.
+
+## Validação inicial
+
+Confira quando ocorrerá a próxima execução:
+
+bash
+systemctl list-timers rota-facil-vacuum.timer
+systemctl status rota-facil-vacuum.timer
+
+
+Antes de depender do agendamento, faça uma execução manual em horário de baixa utilização:
+
+bash
+sudo systemctl start rota-facil-vacuum.service
+sudo journalctl -u rota-facil-vacuum.service -f
+
+
+Ao terminar, confirme o resultado:
+
+bash
+sudo systemctl status rota-facil-vacuum.service
+sudo journalctl -u rota-facil-vacuum.service --since today
+
+O resultado esperado é status=0/SUCCESS. Se algum container estiver ausente, parado ou não tiver as variáveis necessárias, o serviço terminará como falha e indicará o container afetado no journal.
+
+## Operação e ajustes
+
+Para executar com apenas uma conexão por banco, adicione ao bloco [Service] da unidade instalada:
+
+ini
+Environment=ROTA_FACIL_VACUUM_JOBS=1
+
+Depois de qualquer alteração em uma unidade:
+
+bash
+sudo systemctl daemon-reload
+sudo systemctl restart rota-facil-vacuum.timer
+
+
+Para mudar a periodicidade, altere OnCalendar em rota-facil-vacuum.timer. A expressão atual representa o primeiro domingo de cada mês. A expressão pode ser validada antes da implantação:
+
+bash
+systemd-analyze calendar 'Sun *-*-01..07 03:30:00 America/Fortaleza'
+
+Para desativar a rotina sem apagar os arquivos:
+
+bash
+sudo systemctl disable --now rota-facil-vacuum.timer
+
+## Observações de produção
+
+* Faça a primeira execução em uma janela de baixa demanda e acompanhe CPU, I/O, espaço em disco e duração.
+* O VACUUM comum permite operações concorrentes, mas ainda consome recursos do banco e do host.
+* Se o nome de um container mudar no compose de produção, atualize a lista DATABASE_CONTAINERS no script e reinstale-o.
+* Se a aplicação deixar de usar containers para PostgreSQL, este script deverá ser adaptado para conectar diretamente aos servidores de banco.
+* Necessidade de VACUUM FULL, REINDEX ou ajustes de autovacuum deve ser avaliada separadamente, com métricas e janela de manutenção.
