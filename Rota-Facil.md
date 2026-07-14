@@ -155,23 +155,28 @@ O paralelismo pode ser alterado por meio de ROTA_FACIL_VACUUM_JOBS. O valor padr
 
 Execute a partir da raiz do projeto, com um usuário que possua sudo:
 
-bash
-
+```bash
 sudo install -o root -g root -m 0750 \
   scripts/maintenance/rota-facil-vacuum.sh \
   /usr/local/sbin/rota-facil-vacuum.sh
+```
 
+```
 sudo install -o root -g root -m 0644 \
   deploy/systemd/rota-facil-vacuum.service \
   /etc/systemd/system/rota-facil-vacuum.service
+```
 
+```
 sudo install -o root -g root -m 0644 \
   deploy/systemd/rota-facil-vacuum.timer \
   /etc/systemd/system/rota-facil-vacuum.timer
+```
 
+```
 sudo systemctl daemon-reload
 sudo systemctl enable --now rota-facil-vacuum.timer
-
+```
 
 O serviço roda como root por padrão para acessar o socket do Docker e criar o arquivo de lock. Não adicione senhas aos arquivos do systemd.
 
@@ -179,23 +184,24 @@ O serviço roda como root por padrão para acessar o socket do Docker e criar o 
 
 Confira quando ocorrerá a próxima execução:
 
-bash
+```bash
 systemctl list-timers rota-facil-vacuum.timer
 systemctl status rota-facil-vacuum.timer
-
+```
 
 Antes de depender do agendamento, faça uma execução manual em horário de baixa utilização:
 
-bash
+```bash
 sudo systemctl start rota-facil-vacuum.service
 sudo journalctl -u rota-facil-vacuum.service -f
-
+```
 
 Ao terminar, confirme o resultado:
 
-bash
+```bash
 sudo systemctl status rota-facil-vacuum.service
 sudo journalctl -u rota-facil-vacuum.service --since today
+```
 
 O resultado esperado é status=0/SUCCESS. Se algum container estiver ausente, parado ou não tiver as variáveis necessárias, o serviço terminará como falha e indicará o container afetado no journal.
 
@@ -203,25 +209,28 @@ O resultado esperado é status=0/SUCCESS. Se algum container estiver ausente, pa
 
 Para executar com apenas uma conexão por banco, adicione ao bloco [Service] da unidade instalada:
 
-ini
+```
 Environment=ROTA_FACIL_VACUUM_JOBS=1
+```
 
 Depois de qualquer alteração em uma unidade:
 
-bash
+```bash
 sudo systemctl daemon-reload
 sudo systemctl restart rota-facil-vacuum.timer
-
+```
 
 Para mudar a periodicidade, altere OnCalendar em rota-facil-vacuum.timer. A expressão atual representa o primeiro domingo de cada mês. A expressão pode ser validada antes da implantação:
 
-bash
+```bash
 systemd-analyze calendar 'Sun *-*-01..07 03:30:00 America/Fortaleza'
+```
 
 Para desativar a rotina sem apagar os arquivos:
 
-bash
+```bash
 sudo systemctl disable --now rota-facil-vacuum.timer
+```
 
 ## Observações de produção
 
