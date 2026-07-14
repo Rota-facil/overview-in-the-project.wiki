@@ -230,3 +230,191 @@ sudo systemctl disable --now rota-facil-vacuum.timer
 * Se o nome de um container mudar no compose de produção, atualize a lista DATABASE_CONTAINERS no script e reinstale-o.
 * Se a aplicação deixar de usar containers para PostgreSQL, este script deverá ser adaptado para conectar diretamente aos servidores de banco.
 * Necessidade de VACUUM FULL, REINDEX ou ajustes de autovacuum deve ser avaliada separadamente, com métricas e janela de manutenção.
+
+# Eventos RabbitMQ do Rota Fácil
+
+Mapeamento do contrato assíncrono observado em 2026-07-13. Este documento registra exchanges, routing keys, produtores, consumidores e efeitos. O location-service não faz parte do escopo desta atualização.
+
+## Visão geral
+
+| Exchange | Dono | Conteúdo |
+| --- | --- | --- |
+| auth.events | auth-service | Usuários, autenticação e prefeituras. |
+| places.events | places-service | Instituições e pontos de embarque. |
+| transport.events | transport-service | Rotas, ônibus, viagens, feedback e contadores. |
+| file.events | file-service | Ciclo de vida de arquivos. |
+
+Os eventos cumprem dois papéis: integração operacional e auditoria. Muitos payloads carregam simultaneamente dados do domínio e campos userId, prefectureId, userEmail/email, role, actor*, actionTitle, actionType, resourceName e resourceId.
+
+## Contrato da auditoria
+
+O audit-service consome um DTO genérico, AuditEventReceive.
+
+- Se actorUserId, actorEmail e actorRole estiverem preenchidos, eles identificam o autor real da ação.
+- Caso contrário, o mapper usa userId, userEmail/email e role.
+- prefectureId determina o isolamento na consulta HTTP.
+- actionTitle, actionType, resourceName e resourceId descrevem a ação e o recurso.
+
+A API de auditoria nunca aceita a prefeitura como filtro externo; usa o x-prefecture-id autenticado.
+
+## auth-service
+
+### Publica em auth.events
+
+| Routing key | Quando | Consumidores | Observações |
+| --- | --- | --- | --- |
+| user.created | Cadastro público, motorista por admin e conclusão Google. | Transport, audit, notification. | Cadastro por admin inclui actor*; cadastro público usa o usuário criado como ator. |
+| user.updated | Atualização própria e troca de prefeitura. | Transport, audit. | Sincroniza a cópia local. |
+| driver.admin.updated | Admin edita motorista. | Transport, audit. | Carrega motorista como recurso e admin como ator. |
+| user.deleted | Usuário remove a própria conta. | Transport, file, audit, notification, gateway. | Limpeza, e-mail e invalidação do token. |
+| user.email.changed | Alteração de e-mail. | Gateway, audit. | Invalida o token anterior. |
+| user.deactivate | Desativação própria ou de motorista por admin. | Transport, audit. | A variante administrativa inclui actor*. |
+| user.logout | Logout. | Gateway, audit. | Invalida o token e registra auditoria. |
+| prefecture.created | Criação de prefeitura. | Audit. | Registra criação. |
+| prefecture.updated | Atualização de prefeitura. | Audit. | Registra atualização. |
+| prefecture.deleted | Exclusão de prefeitura. | File, audit. | Remove arquivos e registra auditoria. |
+
+O fluxo atual de registerUserPrefecture cria usuário administrativo, mas não publica user.created.
+
+### Consome de transport.events
+
+| Routing key | Fila padrão | Efeito |
+| --- | --- | --- |
+| user.feedback | auth.user.updated.queue | Atualiza score do avaliado. |
+| trip.completed | auth.user.complete.trip.queue | Incrementa completedTrips. |
+| user.trips.increased | auth.user.trips.increased.queue | Incrementa trips. |
+| user.trips.decreased | auth.user.trips.decreased.queue | Decrementa trips. |
+
+## places-service
+
+### Publica em places.events
+
+| Routing key | Quando | Consumidores |
+| --- | --- | --- |
+| institution.created | Criação de instituição. | Transport, audit. |
+| institution.updated | Atualização de instituição. | Transport, audit. |
+| institution.deleted | Exclusão de instituição. | Transport, file, audit. |
+| boarding.created | Criação de ponto de embarque. | Transport, audit. |
+| boarding.updated | Atualização de ponto de embarque. | Transport, audit. |
+| boarding.deleted | Exclusão de ponto de embarque. | Transport, file, audit. |
+
+Não há consumidores RabbitMQ no places-service.
+
+## transport-service
+
+### Consome de auth.events
+
+| Routing key | Fila padrão | Efeito |
+| --- | --- | --- |
+| user.created | transport.user.created.queue | Cria cópia local. |
+| user.updated | transport.user.updated.queue | Atualiza cópia local. |
+| driver.admin.updated | transport.user.updated.queue | Atualiza motorista na mesma fila. |
+| user.deleted | transport.user.deleted.queue | Remove ou ajusta cópia local. |
+| user.deactivate | transport.user.deactivate.queue | Desativa cópia local. |
+
+### Consome de places.events
+
+| Routing key | Efeito |
+| --- | --- |
+| institution.created/updated/deleted | Mantém a cópia operacional da instituição. |
+| boarding.created/updated/deleted | Mantém a cópia operacional do ponto. |
+
+As filas padrão são específicas por operação, sob os prefixos transport.institution.*.queue e transport.board.point.*.queue.
+
+### Publica em transport.events
+
+| Routing key | Quando | Consumidores | Observações |
+| --- | --- | --- | --- |
+| trip.created | Criação/agendamento de viagem. | Nenhum consumidor observado. | Payload operacional; não está ligado à auditoria. |
+| trip.running | Motorista inicia a ida. | Audit, notification. | Registra auditoria e notifica passageiros. O início explícito da volta não republica este evento. |
+| trip.cancelled | Motorista cancela viagem. | Audit, notification. | Inclui motivo, passageiros e dados de auditoria. |
+| trip.deleted | Exclusão de viagem. | Audit. | Inclui dados de auditoria. |
+| trip.completed | Finalização operacional. | Auth. | Atualiza viagens concluídas dos usuários. |
+| user.trips.increased | Entrada de aluno ou início do motorista. | Auth. | Incrementa contador. |
+| user.trips.decreased | Aluno sai antes do início. | Auth. | Após o início, a saída marca falta e não publica decremento. |
+| user.feedback | Avaliação de usuário. | Auth, notification, audit. | Atualiza score, envia e-mail e registra auditoria. |
+| route.created | Criação de rota. | Audit. | Dados de auditoria. |
+| route.updated | Atualização de rota. | Audit. | Dados de auditoria. |
+| route.deleted | Exclusão/soft delete de rota. | Audit. | Dados de auditoria. |
+| bus.created | Cadastro de ônibus. | Audit. | Admin como ator. |
+| bus.updated | Atualização de ônibus. | Audit. | Admin como ator. |
+| bus.deleted | Soft delete de ônibus. | File, audit. | Remove arquivos e registra auditoria. |
+
+## file-service
+
+### Publica em file.events
+
+| Routing key | Quando | Consumidor |
+| --- | --- | --- |
+| file.created | Upload/criação. | Audit. |
+| file.updated | Substituição. | Audit. |
+| file.deleted | Remoção. | Audit. |
+
+### Consome exclusões
+
+| Exchange | Routing key | Fila padrão | Efeito |
+| --- | --- | --- | --- |
+| auth.events | user.deleted | file.user.deleted.queue | Remove arquivos de estudante/motorista. |
+| auth.events | prefecture.deleted | file.prefecture.deleted.queue | Remove arquivos da prefeitura. |
+| places.events | institution.deleted | file.institution.deleted.queue | Remove arquivos da instituição. |
+| places.events | boarding.deleted | file.boarding.deleted.queue | Remove arquivos do ponto. |
+| transport.events | bus.deleted | file.bus.deleted.queue | Remove arquivos do ônibus. |
+
+## audit-service
+
+O audit usa uma fila por exchange:
+
+- audit.auth.queue: todos os eventos de auth listados acima.
+- audit.places.queue: CRUD de instituição e ponto.
+- audit.transport.queue: CRUD de rota e ônibus, trip.running, trip.cancelled, trip.deleted e user.feedback.
+- audit.file.queue: CRUD de arquivo.
+
+O serviço não publica eventos.
+
+## notification-service
+
+| Exchange | Routing key | Fila padrão | Efeito |
+| --- | --- | --- | --- |
+| auth.events | user.created | notification.user.created.queue | E-mail de boas-vindas. |
+| auth.events | user.deleted | notification.user.deleted.queue | E-mail de conta removida. |
+| transport.events | trip.running | notification.trip.running.queue | Persiste notificação de início. |
+| transport.events | trip.cancelled | notification.trip.cancelled.queue | E-mail e notificação persistida. |
+| transport.events | user.feedback | notification.user.feedback.queue | E-mail de feedback. |
+
+Os handlers de viagem capturam exceções e registram o payload contextual no log. O listener está configurado com defaultRequeueRejected=false; mensagens com falha são descartadas para evitar loop de reprocessamento. Não há DLQ configurada no código atual.
+
+O serviço não publica eventos.
+
+## gateway-service
+
+Consome user.deleted, user.email.changed e user.logout de auth.events. Os três bindings compartilham gateway.invalid.user.token.queue e adicionam o token ao Redis.
+
+O gateway não publica eventos.
+
+## Matriz resumida
+
+| Serviço | Publica | Consome |
+| --- | --- | --- |
+| Auth | Usuários e prefeituras. | Score e contadores do transporte. |
+| Places | Instituições e pontos. | Nenhum. |
+| Transport | Rotas, ônibus, viagens, feedback e contadores. | Usuários e lugares. |
+| File | Ciclo de arquivos. | Exclusões de auth, places e transport. |
+| Audit | Nenhum. | Auth, places, transport e file. |
+| Notification | Nenhum. | Auth e transport. |
+| Gateway | Nenhum. | Invalidação de tokens de auth. |
+
+## Cuidados ao evoluir contratos
+
+1. Atualize produtor, DTO enviado, DTO recebido, exchange/binding, propriedades e documentação na mesma mudança.
+
+2. Preserve prefectureId em eventos auditáveis e de isolamento.
+
+3. Use actor* quando uma pessoa altera o recurso de outra.
+
+4. Eventos operacionais e de auditoria ainda compartilham payloads; mudanças podem afetar vários consumidores.
+
+5. trip.created é publicado sem consumidor observado; confirme a necessidade antes de remover ou alterar.
+
+6. Para confiabilidade de notificações, prefira adicionar DLQ antes de reativar requeue automático.
+
+7. Considere futuramente um envelope com eventId, occurredAt, sourceService, ator, ação, recurso e metadata para deduplicação e rastreabilidade.
