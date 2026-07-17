@@ -411,19 +411,3 @@ O gateway não publica eventos.
 | Audit | Nenhum. | Auth, places, transport e file. |
 | Notification | Nenhum. | Auth e transport. |
 | Gateway | Nenhum. | Invalidação de tokens de auth. |
-
-## Cuidados ao evoluir contratos
-
-1. Atualize produtor, DTO enviado, DTO recebido, exchange/binding, propriedades e documentação na mesma mudança.
-
-2. Preserve prefectureId em eventos auditáveis e de isolamento.
-
-3. Use actor* quando uma pessoa altera o recurso de outra.
-
-4. Eventos operacionais e de auditoria ainda compartilham payloads; mudanças podem afetar vários consumidores.
-
-5. trip.created é publicado sem consumidor observado; confirme a necessidade antes de remover ou alterar.
-
-6. Para confiabilidade de notificações, prefira adicionar DLQ antes de reativar requeue automático.
-
-7. Considere futuramente um envelope com eventId, occurredAt, sourceService, ator, ação, recurso e metadata para deduplicação e rastreabilidade.
