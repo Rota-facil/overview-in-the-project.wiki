@@ -1,7 +1,7 @@
 
 # Rota Fácil
 
-![Rota Fácil](images/logo.jpg)
+<img width="1254" height="1254" alt="image" src="https://github.com/user-attachments/assets/587064d0-c0a7-4755-8d50-b0203f0ded06" />
 
 ## Introdução
 
@@ -71,7 +71,7 @@ Além das funcionalidades de gerenciamento, o sistema dispõe de recursos de int
 
 O diagrama representa as funcionalidades do sistema e suas relações com os quatro atores: Aluno, Motorista, Prefeitura e Gestor.
 
-![Diagrama de casos de uso](images/casos-de-uso.jpeg)
+<img width="1536" height="1024" alt="image" src="https://github.com/user-attachments/assets/ff48a405-a8c2-4b4a-a168-7ba3eabc2dcd" />
 
 ### Modelo lógico do banco de dados
 
@@ -79,81 +79,11 @@ O modelo lógico representa a estrutura de persistência do monólito modular, u
 
 A versão apresentada contempla 35 tabelas, 259 colunas e 44 chaves estrangeiras, consolidadas a partir de 46 migrações Flyway.
 
-![Modelo lógico do banco de dados](images/modelo-logico.png)
+<img width="2044" height="2048" alt="image" src="https://github.com/user-attachments/assets/f31daf58-315c-4fde-ae0d-ef396357d495" />
 
 ### Diagramas de classes
 
 Os diagramas de classes foram organizados por módulo, representando as entidades, seus atributos, operações e relacionamentos.
-
-<details>
-<summary>Audit</summary>
-
-![Diagrama de classes Audit](images/classes-audit.png)
-
-</details>
-
-<details>
-<summary>Files</summary>
-
-![Diagrama de classes Files](images/classes-files.png)
-
-</details>
-
-<details>
-<summary>Interactions</summary>
-
-![Diagrama de classes Interactions](images/classes-interactions.png)
-
-</details>
-
-<details>
-<summary>Journey</summary>
-
-![Diagrama de classes Journey](images/classes-journey.png)
-
-</details>
-
-<details>
-<summary>Notification</summary>
-
-![Diagrama de classes Notification](images/classes-notification.png)
-
-</details>
-
-<details>
-<summary>Places</summary>
-
-![Diagrama de classes Places](images/classes-places.png)
-
-</details>
-
-<details>
-<summary>Prefectures</summary>
-
-![Diagrama de classes Prefectures](images/classes-prefectures.png)
-
-</details>
-
-<details>
-<summary>Security</summary>
-
-![Diagrama de classes Security](images/classes-security.png)
-
-</details>
-
-<details>
-<summary>Users</summary>
-
-![Diagrama de classes Users](images/classes-users.png)
-
-</details>
-
-<details>
-<summary>Vehicles</summary>
-
-![Diagrama de classes Vehicles](images/classes-vehicles.png)
-
-</details>
 
 ## Arquitetura Geral
 
