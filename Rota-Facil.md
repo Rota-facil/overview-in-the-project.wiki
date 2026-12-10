@@ -1,7 +1,7 @@
 
 # Rota Fácil
 
-<img width="1254" height="1254" alt="image" src="https://github.com/user-attachments/assets/587064d0-c0a7-4755-8d50-b0203f0ded06" />
+<img width="554" height="554" alt="image" src="https://github.com/user-attachments/assets/587064d0-c0a7-4755-8d50-b0203f0ded06" />
 
 ## Introdução
 
@@ -94,8 +94,6 @@ O backend utiliza Java 21 e Spring Boot, sendo organizado em 16 módulos Maven i
 A persistência é centralizada em um banco PostgreSQL com extensão PostGIS, enquanto o armazenamento de arquivos utiliza MinIO. As integrações externas contemplam serviços de inteligência artificial, autenticação e processamento de informações geográficas.
 
 ### Organização dos módulos
-
-![Estrutura dos módulos](images/estrutura-modulos.png)
 
 | Módulo | Responsabilidade |
 | --- | --- |
